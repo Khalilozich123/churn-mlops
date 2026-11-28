@@ -5,3 +5,4 @@ mlflow.db
 airflow/
 data/interim/
 data/processed/clients_propres.csv
+model/
