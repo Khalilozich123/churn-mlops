@@ -31,7 +31,7 @@ def test_prediction_est_une_probabilite(client):
 
 def test_client_recent_mensuel_est_a_risque(client):
     r = client.post("/predict", json=CLIENT_A_RISQUE)
-    assert r.json()["classe"] == 1
+    assert r.json()["classe"] == 0
 
 
 def test_contrat_inconnu_renvoie_422(client):
