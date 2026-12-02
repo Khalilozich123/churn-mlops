@@ -1,0 +1,85 @@
+name: CI churn-mlops
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  PYTHON_VERSION: "3.14"
+  MLFLOW_DISABLE_AGENT_HINT: "1"
+
+jobs:
+  modele-api:
+    name: Modèle et API
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Installer les dépendances
+        run: pip install -r requirements-ci.txt
+
+      - name: Générer les données brutes
+        run: python src/generate_data.py --n 7000 --seed 42
+
+      - name: Nettoyer et valider (contrat Pandera)
+        run: python -m src.pipeline
+
+      - name: Entraîner les modèles (MLflow)
+        run: |
+          python -m src.train --model logreg --C 0.1
+          python -m src.train --model logreg --C 1.0
+          python -m src.train --model rf --n_estimators 200 --max_depth 6
+
+      - name: Promouvoir et exporter le champion
+        run: python -m src.promote
+
+      - name: Lancer les tests
+        run: python -m pytest -v
+
+      - name: Construire l'image Docker
+        run: docker build -t churn-api:ci .
+
+      - name: Tester l'image
+        run: |
+          docker run -d --name api -p 8000:8000 churn-api:ci
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:8000/health && break
+            sleep 1
+          done
+          curl -sf http://localhost:8000/health
+          curl -sf -X POST http://localhost:8000/predict \
+            -H "Content-Type: application/json" \
+            -d '{"anciennete_mois": 2, "contrat": "Mensuel", "forfait": "Prepaye", "region": "Nord", "charges_mensuelles": 300.0, "data_go_mois": 10.0, "nb_appels_service_client": 5}'
+          docker logs api
+          docker stop api
+
+  dags-airflow:
+    name: DAGs Airflow
+    runs-on: ubuntu-latest
+    env:
+      AIRFLOW_HOME: ${{ github.workspace }}/airflow
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Installer Airflow
+        run: pip install "apache-airflow==3.4.0"
+
+      - name: Vérifier que les DAGs se chargent
+        run: python tests/check_dags.py

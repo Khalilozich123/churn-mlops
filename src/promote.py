@@ -31,8 +31,11 @@ def exporter_champion():
     """Sauvegarde le modèle champion dans model/model.joblib."""
     configurer_mlflow()
     modele = mlflow.sklearn.load_model(f"models:/{NOM_MODELE}@champion")
+    version = MlflowClient().get_model_version_by_alias(NOM_MODELE, "champion").version
     EXPORT.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(modele, EXPORT)
+    # version du champion, lue par l'API (src/app.py)
+    (EXPORT.parent / "version.txt").write_text(f"{NOM_MODELE} v{version}\n")
     print(f"Champion exporté : {EXPORT}")
     return str(EXPORT)
 
